@@ -106,6 +106,7 @@ sender_email: "your-sender@gmail.com"
 ```bash
 export FINNHUB_API_KEY="your_finnhub_key"
 export BRAVE_API_KEY="your_brave_search_key"
+export ASSETFEED_API_KEY="your_assetfeed_key"  # ticker mentions
 export GMAIL_USER="your_email@gmail.com"
 export GMAIL_APP_PASSWORD="your_app_password"
 ```

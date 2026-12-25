@@ -27,6 +27,7 @@ news.json
 papers.json
 scored_papers.json
 stocks.json
+mentions.json
 logs/*.log
 
 # IDE

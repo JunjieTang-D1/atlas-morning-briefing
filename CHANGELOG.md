@@ -7,6 +7,7 @@ All notable changes to Atlas Morning Briefing will be documented in this file.
 ### Added
 - Kiro Crew script cron `integrations/kirocrew/atlas_briefing_cron.py` (macOS, Linux, Windows)
 - Windows install and run instructions in `README.md` and `references/kirocrew_setup.md`
+- Optional "Mentions of Your Tickers" block (`scripts/mentions_scanner.py`, needs `ASSETFEED_API_KEY`)
 
 ### Changed
 - `config.yaml.example` ships with `bedrock.enabled: false` (zero-cost first run)

@@ -29,6 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from scripts.arxiv_scanner import ArxivScanner
 from scripts.blog_scanner import BlogScanner
 from scripts.stock_fetcher import StockFetcher
+from scripts.mentions_scanner import MentionsScanner
 from scripts.news_aggregator import NewsAggregator
 from scripts.paper_scorer import PaperScorer
 from scripts.pdf_generator import PDFGenerator
@@ -48,7 +49,7 @@ class BriefingRunner:
     """Main orchestrator for morning briefing generation."""
 
     # Default section order
-    DEFAULT_SECTION_ORDER = ["stocks", "news", "top_papers", "blogs"]
+    DEFAULT_SECTION_ORDER = ["stocks", "mentions", "news", "top_papers", "blogs"]
 
     def __init__(self, config: Dict[str, Any], dry_run: bool = False):
         """
@@ -160,6 +161,34 @@ class BriefingRunner:
         except Exception as e:
             logger.error(f"Stock fetch failed: {e}")
             self.errors.append(f"Stock fetch: {e}")
+            return []
+
+    def run_mentions_scan(self) -> List[Dict[str, Any]]:
+        """Run ticker mentions scan (skipped without an AssetFeed key)."""
+        try:
+            api_key = os.environ.get("ASSETFEED_API_KEY")
+            symbols = self.config.get("stocks", [])
+
+            if not api_key or not symbols:
+                return []
+
+            logger.info("=== Scanning Ticker Mentions ===")
+            options = self.config.get("mentions") or {}
+            scanner = MentionsScanner(
+                api_key=api_key,
+                symbols=symbols,
+                etfs=options.get("etfs"),
+                days=options.get("days", MentionsScanner.DEFAULT_DAYS),
+            )
+            results = scanner.scan()
+            if scanner.problem:
+                # Listed with the other errors at the end of the briefing
+                self.errors.append(f"Mentions: {scanner.problem}")
+            return results
+
+        except Exception as e:
+            logger.error(f"Mentions scan failed: {e}")
+            self.errors.append(f"Mentions scan: {e}")
             return []
 
     def run_news_aggregation(
@@ -371,6 +400,7 @@ class BriefingRunner:
         synthesis: Optional[Dict[str, str]] = None,
         market_trend: str = "",
         weekly_deep_dive: str = "",
+        mentions: Optional[List[Dict[str, Any]]] = None,
     ) -> str:
         """
         Generate markdown briefing from all data.
@@ -384,6 +414,7 @@ class BriefingRunner:
             synthesis: Optional intelligence synthesis output.
             market_trend: Pre-generated market trend summary.
             weekly_deep_dive: Optional weekly deep dive section (Saturday only).
+            mentions: Ticker mention counts from MentionsScanner.
 
         Returns:
             Markdown string.
@@ -429,6 +460,7 @@ class BriefingRunner:
         # Section renderers
         section_data = {
             "stocks": stocks,
+            "mentions": mentions,
             "news": news,
             "blogs": blogs,
             "top_papers": top_papers,
@@ -442,6 +474,8 @@ class BriefingRunner:
 
             if section == "stocks":
                 md.append(self._render_stocks(data, market_trend=market_trend))
+            elif section == "mentions":
+                md.append(self._render_mentions(data))
             elif section == "news":
                 md.append(self._render_news(data))
             elif section == "blogs":
@@ -534,6 +568,36 @@ class BriefingRunner:
 
             md.append(f"| **{symbol}** | ${price:.2f} | {sign}{pct:.2f}% | {driver} |\n")
         md.append("\n")
+        return "".join(md)
+
+    def _render_mentions(self, mentions: List[Dict[str, Any]]) -> str:
+        """Render tickers that were mentioned well above their usual level."""
+        md = ["## Mentions of Your Tickers\n\n"]
+
+        busy = [m for m in mentions if m["above_usual"]]
+        quiet = [m for m in mentions if not m["above_usual"] and m["usual"] is not None]
+        unknown = [m for m in mentions if m["usual"] is None]
+
+        if busy:
+            md.append("| Ticker | Posts | Usual | Tone |\n")
+            md.append("|--------|-------|-------|------|\n")
+            for m in busy:
+                md.append(
+                    f"| **{m['symbol']}** | {m['mentions']} on {m['date']} "
+                    f"| {round(m['usual'])} | {m['tone']} |\n"
+                )
+            md.append("\n")
+
+        for label, rows in (("Not well above usual", quiet), ("Not compared", unknown)):
+            if rows:
+                listed = ", ".join(f"{m['symbol']} ({m['mentions']} on {m['date']})" for m in rows)
+                md.append(f"{label}: {listed}\n\n")
+
+        md.append(
+            "Daily post counts from AssetFeed. Usual is the median of the earlier days "
+            "of the same kind (weekdays or weekends) in the window. "
+            "Not a trading signal.\n\n"
+        )
         return "".join(md)
 
     @staticmethod
@@ -914,6 +978,8 @@ class BriefingRunner:
             blogs = fut_blogs.result()
             stocks = fut_stocks.result()
 
+        mentions = self.run_mentions_scan()
+
         # --- Generate dynamic news queries (intelligence layer) ---
         news_queries = self.config.get("news_queries", [])
         if self.intelligence.available:
@@ -1034,7 +1100,7 @@ class BriefingRunner:
             weekly_items = []
 
         # --- Check if we have any data ---
-        has_data = any([papers, blogs, stocks, news])
+        has_data = any([papers, blogs, stocks, news, mentions])
         if not has_data:
             logger.error("No data collected from any source")
             self.status["elapsed_seconds"] = round(time.time() - start_time, 1)
@@ -1048,6 +1114,7 @@ class BriefingRunner:
             papers, blogs, stocks, news, top_papers, synthesis,
             market_trend=market_trend,
             weekly_deep_dive=weekly_deep_dive,
+            mentions=mentions,
         )
 
         # --- Save markdown ---

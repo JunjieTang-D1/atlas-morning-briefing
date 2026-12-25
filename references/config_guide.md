@@ -64,6 +64,38 @@ stocks:
 - Get free key at: https://finnhub.io/register
 - Free tier: 60 calls/minute
 
+## Ticker Mentions
+
+A short block listing which tickers from `stocks` were mentioned in far more
+posts than usual, and in what tone (uses the
+[AssetFeed market data API](https://assetfeed.com/market-data/api?utm_source=github&utm_medium=pr&utm_campaign=integrations&utm_content=atlas-morning-briefing)).
+
+```yaml
+mentions:
+  etfs:       # which of your `stocks` are ETFs
+    - SPY
+  days: 7     # history window
+```
+
+**API Key**: Requires `ASSETFEED_API_KEY` environment variable. Without it the
+block is skipped.
+
+**How it decides**:
+- It reads the last `days` days (7 by default) of daily post counts and takes the latest day that
+  has arrived. The data can lag by a couple of days, so each row shows its date.
+- Usual is the median of the earlier days of the same kind (weekdays or
+  weekends), because stocks are discussed much less on weekends. With fewer
+  than 3 such days there is no comparison, which includes every weekend day.
+- A ticker is listed in the table at 1.5 times usual and at least 10 posts.
+- Tone is the sentiment index of that day, from 0 (very bearish) to 100 (very
+  bullish). Days with too few posts have no tone.
+
+If the key is refused, asks for more history than it includes or has no requests
+left, the briefing says so in its errors list. `days` accepts 3, 7, 14, 30, 90,
+180 or 365.
+
+**Standalone**: `python3 scripts/mentions_scanner.py --config config.yaml`
+
 ## News Queries
 
 Search queries for news aggregation (uses Brave Search API).
@@ -343,6 +375,9 @@ export FINNHUB_API_KEY="your_finnhub_key"
 
 # Brave Search API (news)
 export BRAVE_API_KEY="your_brave_key"
+
+# AssetFeed API (ticker mentions -- optional)
+export ASSETFEED_API_KEY="your_assetfeed_key"
 
 # Gmail SMTP (Kindle delivery)
 export GMAIL_USER="your_email@gmail.com"
